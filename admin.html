@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Panel - CITK Lost & Found</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="page-wrapper">
+
+    <!-- Navbar -->
+    <nav class="navbar">
+      <a href="index.html" class="navbar-brand">
+        <span class="logo-icon">🔍</span>
+        CITK Lost & Found
+      </a>
+      <div class="navbar-links">
+        <a href="index.html">Home</a>
+        <a href="lost.html">Report Lost</a>
+        <a href="found.html">Report Found</a>
+        <a href="items.html">View Items</a>
+        <a href="matches.html">Matches</a>
+        <a href="admin.html" class="active">Admin</a>
+        <button onclick="logout()" class="btn btn-danger btn-sm">
+          Logout
+        </button>
+      </div>
+    </nav>
+
+    <div class="container">
+      <!-- Analytics -->
+      <div class="stats-bar">
+
+        <div class="stat-card">
+          <div class="stat-number" id="adminTotal">
+            -
+          </div>
+          <div class="stat-label">
+            Total Items
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-number" id="adminLost">
+            -
+          </div>
+          <div class="stat-label">
+            Lost Items
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-number" id="adminFound">
+            -
+          </div>
+          <div class="stat-label">
+            Found Items
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-number" id="adminReturned">
+            -
+          </div>
+          <div class="stat-label">
+            Returned
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-number" id="recoveryRate">
+            -
+          </div>
+          <div class="stat-label">
+            Recovery Rate
+          </div>
+        </div>
+
+      </div>
+      <div class="page-title">
+        <h2>⚙️ Admin Panel</h2>
+        <p>Manage all reported items - verify and mark as returned</p>
+      </div>
+      <!-- Analytics Charts -->
+      <div class="charts-grid">
+
+        <div class="chart-card">
+          <h3>📊 Lost vs Found</h3>
+          <canvas id="itemsChart"></canvas>
+        </div>
+
+        <div class="chart-card">
+          <h3>📦 Category Distribution</h3>
+          <canvas id="categoryChart"></canvas>
+        </div>
+
+      </div>
+
+      <div class="alert alert-success" id="successAlert">
+        ✅ Item status updated successfully!
+      </div>
+
+      <div id="loadingState" class="loading">
+        <div class="spinner"></div>
+        Loading items...
+      </div>
+
+      <!-- Admin Table -->
+      <div class="admin-table-container" id="tableContainer" style="display:none;">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Image</th>
+              <th>Item Name</th>
+              <th>Type</th>
+              <th>Category</th>
+              <th>Location</th>
+              <th>Contact</th>
+              <th>Status</th>
+              <th>Date</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="adminTableBody">
+          </tbody>
+        </table>
+      </div>
+      <!-- Claim Requests -->
+      <div class="page-title" style="margin-top:40px;">
+        <h2>📨 Claim Requests</h2>
+        <p>
+          Review and manage item claim requests
+        </p>
+      </div>
+
+      <div class="admin-table-container" id="claimsContainer" style="display:none;">
+
+        <table class="admin-table">
+
+          <thead>
+            <tr>
+              <th>Claimant Contact</th>
+              <th>Lost Item ID</th>
+              <th>Found Item ID</th>
+              <th>Status</th>
+              <th>Date</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+
+          <tbody id="claimsTableBody">
+
+          </tbody>
+
+        </table>
+
+      </div>
+      <div class="empty-state" id="emptyState" style="display:none;">
+        <div class="empty-icon">📭</div>
+        <h3>No items to manage</h3>
+        <p>There are no reported items yet.</p>
+      </div>
+    </div>
+
+    <footer class="footer">
+      Built for CITK Hackathon • Lost & Found System
+    </footer>
+
+  </div>
+
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="app.js"></script>
+
+  <script>
+    let allItems = [];
+
+    async function loadAdminItems() {
+      try {
+        allItems = [];
+
+        const lostSnap = await db.collection('lostItems').get();
+        const foundSnap = await db.collection('foundItems').get();
+
+        lostSnap.forEach(doc => {
+          allItems.push({ id: doc.id, collection: 'lostItems', ...doc.data(), type: 'lost' });
+        });
+
+        foundSnap.forEach(doc => {
+          allItems.push({ id: doc.id, collection: 'foundItems', ...doc.data(), type: 'found' });
+        });
+        // Analytics
+        const totalLost = lostSnap.size;
+
+        const totalFound = foundSnap.size;
+
+        const totalItems =
+          totalLost + totalFound;
+
+        const returnedItems =
+          allItems.filter(
+            item => item.status === 'returned'
+          ).length;
+
+        const recoveryRate =
+          totalItems > 0
+            ? Math.round(
+              (returnedItems / totalItems) * 100
+            )
+            : 0;
+
+        document.getElementById(
+          'adminTotal'
+        ).textContent = totalItems;
+
+        document.getElementById(
+          'adminLost'
+        ).textContent = totalLost;
+
+        document.getElementById(
+          'adminFound'
+        ).textContent = totalFound;
+
+        document.getElementById(
+          'adminReturned'
+        ).textContent = returnedItems;
+
+        document.getElementById(
+          'recoveryRate'
+        ).textContent =
+          recoveryRate + '%';
+        // Sort by date (newest first)
+        allItems.sort((a, b) => {
+          const dateA = a.createdAt ? a.createdAt.toDate() : new Date(0);
+          const dateB = b.createdAt ? b.createdAt.toDate() : new Date(0);
+          return dateB - dateA;
+        });
+
+        document.getElementById('loadingState').style.display = 'none';
+
+        if (allItems.length === 0) {
+          document.getElementById('emptyState').style.display = 'block';
+          return;
+        }
+
+        renderAdminTable();
+        renderCharts();
+      } catch (err) {
+        console.error('Error loading admin items:', err);
+        document.getElementById('loadingState').innerHTML = '❌ Error loading items.';
+      }
+    }
+    async function loadClaimRequests() {
+
+      try {
+
+        const snap =
+          await db.collection(
+            'claimRequests'
+          )
+            .orderBy('createdAt', 'desc')
+            .get();
+
+        const tbody =
+          document.getElementById(
+            'claimsTableBody'
+          );
+
+        if (snap.empty) return;
+
+        document.getElementById(
+          'claimsContainer'
+        ).style.display = 'block';
+
+        tbody.innerHTML = '';
+
+        snap.forEach(doc => {
+
+          const claim = doc.data();
+
+          const date =
+            claim.createdAt
+              ? claim.createdAt
+                .toDate()
+                .toLocaleDateString()
+              : 'N/A';
+
+          tbody.innerHTML += `
+
+        <tr>
+
+          <td>
+            ${escapeHtml(
+            claim.claimantContact
+          )}
+          </td>
+
+          <td>
+            ${escapeHtml(
+            claim.lostItemId
+          )}
+          </td>
+
+          <td>
+            ${escapeHtml(
+            claim.foundItemId
+          )}
+          </td>
+
+          <td>
+            ${escapeHtml(
+            claim.status
+          )}
+          </td>
+
+          <td>
+            ${date}
+          </td>
+
+          <td>
+
+  ${claim.status === 'pending'
+              ? `
+      <button
+        class="btn btn-success btn-sm"
+        onclick="updateClaimStatus(
+          '${doc.id}',
+          'approved'
+        )"
+      >
+        Approve
+      </button>
+
+      <button
+        class="btn btn-danger btn-sm"
+        onclick="updateClaimStatus(
+          '${doc.id}',
+          'rejected'
+        )"
+      >
+        Reject
+      </button>
+    `
+              : `
+      <span class="badge badge-returned">
+        ${claim.status}
+      </span>
+    `
+            }
+
+</td>
+
+        </tr>
+
+      `;
+
+        });
+
+      } catch (err) {
+
+        console.error(err);
+
+      }
+
+    }
+    async function updateClaimStatus(
+      claimId,
+      status
+    ) {
+
+      try {
+
+        const docRef =
+          db.collection('claimRequests')
+            .doc(claimId);
+
+        const snap =
+          await docRef.get();
+
+        if (!snap.exists) {
+
+          alert('Claim not found');
+
+          return;
+
+        }
+
+        const currentData =
+          snap.data();
+
+        // Prevent re-updating
+        if (
+          currentData.status !== 'pending'
+        ) {
+
+          alert(
+            'Claim already processed'
+          );
+
+          return;
+
+        }
+
+        await docRef.update({
+          status
+        });
+
+        // Auto-close items if approved
+        if (status === 'approved') {
+
+          const claim =
+            currentData;
+
+          // Mark lost item returned
+          await db.collection('lostItems')
+            .doc(claim.lostItemId)
+            .update({
+              status: 'returned'
+            });
+
+          // Mark found item returned
+          await db.collection('foundItems')
+            .doc(claim.foundItemId)
+            .update({
+              status: 'returned'
+            });
+
+        }
+
+        alert(
+          'Claim updated successfully'
+        );
+
+        loadClaimRequests();
+
+      } catch (err) {
+
+        console.error(err);
+
+        alert(
+          'Error updating claim'
+        );
+
+      }
+
+    }
+    function renderCharts() {
+
+      // Destroy old charts if rerendering
+      if (window.itemsChartInstance) {
+        window.itemsChartInstance.destroy();
+      }
+
+      if (window.categoryChartInstance) {
+        window.categoryChartInstance.destroy();
+      }
+
+      // Lost vs Found Chart
+      const lostCount =
+        allItems.filter(
+          item => item.type === 'lost'
+        ).length;
+
+      const foundCount =
+        allItems.filter(
+          item => item.type === 'found'
+        ).length;
+
+      const itemsCtx =
+        document.getElementById(
+          'itemsChart'
+        );
+
+      window.itemsChartInstance =
+        new Chart(itemsCtx, {
+
+          type: 'bar',
+
+          data: {
+
+            labels: [
+              'Lost',
+              'Found'
+            ],
+
+            datasets: [{
+
+              label: 'Items',
+
+              data: [
+                lostCount,
+                foundCount
+              ],
+
+              borderWidth: 1
+
+            }]
+
+          },
+
+          options: {
+
+            responsive: true,
+
+            plugins: {
+
+              legend: {
+                display: false
+              }
+
+            }
+
+          }
+
+        });
+
+      // Category Distribution
+      const categoryCounts = {};
+
+      allItems.forEach(item => {
+
+        const category =
+          item.category || 'other';
+
+        categoryCounts[category] =
+          (categoryCounts[category] || 0) + 1;
+
+      });
+
+      const categoryCtx =
+        document.getElementById(
+          'categoryChart'
+        );
+
+      window.categoryChartInstance =
+        new Chart(categoryCtx, {
+
+          type: 'pie',
+
+          data: {
+
+            labels:
+              Object.keys(categoryCounts),
+
+            datasets: [{
+
+              data:
+                Object.values(categoryCounts)
+
+            }]
+
+          },
+
+          options: {
+
+            responsive: true
+
+          }
+
+        });
+
+    }
+    function renderAdminTable() {
+      const tbody = document.getElementById('adminTableBody');
+      const container = document.getElementById('tableContainer');
+      container.style.display = 'block';
+
+      tbody.innerHTML = allItems.map(item => {
+        const date = item.createdAt ? item.createdAt.toDate().toLocaleDateString() : 'N/A';
+        const typeBadge = item.type === 'lost'
+          ? '<span class="badge badge-lost">Lost</span>'
+          : '<span class="badge badge-found">Found</span>';
+        const statusBadge = item.status === 'returned'
+          ? '<span class="badge badge-returned">Returned</span>'
+          : '<span class="badge badge-open">Open</span>';
+
+        const isOpen = item.status === 'open';
+
+        return `
+          <tr>
+            <td>
+              ${item.image
+            ? `<img src="${item.image}" class="item-thumb" alt="">`
+            : '📷'}
+            </td>
+            <td><strong>${escapeHtml(item.name)}</strong></td>
+            <td>${typeBadge}</td>
+            <td>${escapeHtml(item.category || 'N/A')}</td>
+            <td>${escapeHtml(item.location)}</td>
+            <td>${escapeHtml(item.contact || 'N/A')}</td>
+            <td>${statusBadge}</td>
+            <td>${date}</td>
+            <td>
+              ${isOpen
+            ? `<button class="btn btn-success btn-sm" onclick="markReturned('${item.collection}', '${item.id}')">
+                    ✅ Mark Returned
+                   </button>`
+            : `<button class="btn btn-warning btn-sm" onclick="markOpen('${item.collection}', '${item.id}')">
+                    ↩️ Reopen
+                   </button>`
+          }
+              <button class="btn btn-danger btn-sm" onclick="deleteItem('${item.collection}', '${item.id}')" style="margin-top:4px;">
+                🗑️ Delete
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function markReturned(collection, docId) {
+      try {
+        await db.collection(collection).doc(docId).update({ status: 'returned' });
+        showAlert('successAlert');
+        loadAdminItems();
+      } catch (err) {
+        console.error('Error updating item:', err);
+        alert('Error updating item. Check console.');
+      }
+    }
+
+    async function markOpen(collection, docId) {
+      try {
+        await db.collection(collection).doc(docId).update({ status: 'open' });
+        showAlert('successAlert');
+        loadAdminItems();
+      } catch (err) {
+        console.error('Error updating item:', err);
+      }
+    }
+
+    async function deleteItem(collection, docId) {
+      if (!confirm('Are you sure you want to delete this item?')) return;
+      try {
+        await db.collection(collection).doc(docId).delete();
+        showAlert('successAlert');
+        loadAdminItems();
+      } catch (err) {
+        console.error('Error deleting item:', err);
+      }
+    }
+    async function logout() {
+
+      await firebase.auth().signOut();
+
+      window.location.href = "admin-login.html";
+
+    }
+
+    firebase.auth().onAuthStateChanged((user) => {
+
+      if (!user) {
+
+        window.location.href = "admin-login.html";
+
+      } else {
+
+        loadAdminItems();
+        loadClaimRequests();
+
+      }
+
+    });
+  </script>
+</body>
+
+</html>
